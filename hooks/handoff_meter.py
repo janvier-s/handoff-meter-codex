@@ -24,9 +24,20 @@ TAIL_BYTES = 3_000_000
 ORCA_BINS = ['orca', '/Applications/Orca.app/Contents/Resources/bin/orca']
 HANDOFF_MARK = 'Continue work from a prior Codex session'
 
-# Cost unit: one cached input token. FRESH_RATIO is how many cached-read tokens one uncached input token costs.
-# Override with HANDOFF_METER_FRESH_RATIO. Set HANDOFF_METER_PRICE=<$ per million cached input tokens> for dollars.
-FRESH_RATIO = float(os.environ.get('HANDOFF_METER_FRESH_RATIO', '10'))
+# $ per million tokens: (cached read, cache write, long-context threshold, long multiplier on read and write).
+# Source: OpenAI's GPT-6 Astra model page, December 2026. Input $10, cached $1, cache write 1.25x input; past 272K input
+# tokens the whole request is billed at 2x input and cache rates (and 1.5x output, which this meter ignores: it is about
+# the same either way). Other models have no price here, so the meter falls back to cached-token equivalents.
+PRICES = [('astra', 1.0, 12.5, 272_000, 2.0)]
+FRESH_RATIO = float(os.environ.get('HANDOFF_METER_FRESH_RATIO', '10'))  # fallback: uncached token = this many cached reads
+
+
+def price_of(model):
+    m = (model or '').lower()
+    for key, read, write, thr, mult in PRICES:
+        if key in m:
+            return read, write, thr, mult
+    return None
 
 
 def data_dir():
@@ -96,30 +107,39 @@ def measure(events):
     return ctx, window, max(1, steps)
 
 
-def estimate(ctx, steps, horizon, baseline=DEFAULT_BASELINE, note=DEFAULT_NOTE, reread=DEFAULT_REREAD, fresh_ratio=FRESH_RATIO):
-    """Both sides in cached-input-token equivalents. Carrying on re-reads the context from cache each request;
-    handing off pays once for a smaller fresh context at the uncached rate, then re-reads that."""
+def estimate(ctx, steps, horizon, price=None, baseline=DEFAULT_BASELINE, note=DEFAULT_NOTE, reread=DEFAULT_REREAD):
+    """Carrying on re-reads the whole context from cache each request. Handing off pays once to write a smaller fresh
+    context, then re-reads that. In dollars when the model has a price, else in cached-input-token equivalents."""
     fresh = baseline + note + reread
-    cont = horizon * steps * ctx
-    hand = fresh * fresh_ratio + horizon * steps * fresh
-    saving = cont - hand
-    per_turn_gain = steps * (ctx - fresh)
-    break_even = None if per_turn_gain <= 0 else max(1, -(-fresh * fresh_ratio // per_turn_gain))
-    return {'cont': cont, 'hand': hand, 'saving': saving, 'break_even': break_even, 'fresh': fresh}
-
-
-def fmt_cost(units):
-    price = os.environ.get('HANDOFF_METER_PRICE')
     if price:
-        return f'${units * float(price) / 1e6:.2f}'
-    return f'{units / 1e6:.1f}M cached-token equivalents'
+        read, write, thr, mult = price
+        r_ctx = read * (mult if ctx > thr else 1)
+        cont = horizon * steps * ctx * r_ctx / 1e6
+        hand = (fresh * write + horizon * steps * fresh * read) / 1e6
+        gain = steps * (ctx * r_ctx - fresh * read) / 1e6
+        once = fresh * write / 1e6
+        dollars = True
+    else:
+        cont = horizon * steps * ctx
+        hand = fresh * FRESH_RATIO + horizon * steps * fresh
+        gain = steps * (ctx - fresh)
+        once = fresh * FRESH_RATIO
+        dollars = False
+    break_even = None if gain <= 0 else max(1, -(-once // gain))
+    return {'cont': cont, 'hand': hand, 'saving': cont - hand, 'break_even': break_even, 'fresh': fresh, 'dollars': dollars,
+            'long': bool(price and ctx > price[2])}
+
+
+def fmt_cost(units, e):
+    return f'${units:.2f}' if e['dollars'] else f'{units / 1e6:.1f}M cached-token equivalents'
 
 
 def line(ctx, window, steps, horizon, e):
     pct = f' ({ctx * 100 // window}% of the window)' if window else ''
     be = f', pays for itself after {int(e["break_even"])} turn{"s" if e["break_even"] > 1 else ""}' if e['break_even'] else ''
-    return (f'handoff-meter: context {ctx // 1000}k{pct}: the next {horizon} turns here ≈ {fmt_cost(e["cont"])}; '
-            f'handing off ≈ {fmt_cost(e["hand"])} (saves ~{fmt_cost(e["saving"])}{be}).')
+    lg = ' Past 272K every request is billed at the long-context rate.' if e['long'] else ''
+    return (f'handoff-meter: context {ctx // 1000}k{pct}: the next {horizon} turns here ≈ {fmt_cost(e["cont"], e)}; '
+            f'handing off ≈ {fmt_cost(e["hand"], e)} (saves ~{fmt_cost(e["saving"], e)}{be}).{lg}')
 
 
 def text_of(payload):
@@ -206,7 +226,7 @@ def main(inp):
     if m:
         cmd, rest = m.group(1).lower(), m.group(2).strip()
         if cmd == 'status':
-            e = estimate(ctx, steps, horizon)
+            e = estimate(ctx, steps, horizon, price_of(inp.get('model')))
             return block(line(ctx, window, steps, horizon, e) + f' Requests per turn: {steps:g}. Muted: {bool(st.get("muted"))}.')
         if cmd == 'handoff':
             return block(hand_off(inp, st.get('held') or rest))
@@ -222,7 +242,7 @@ def main(inp):
 
     if st.get('muted') or ctx < MIN_CTX:
         return
-    e = estimate(ctx, steps, horizon)
+    e = estimate(ctx, steps, horizon, price_of(inp.get('model')))
     if e['saving'] < MIN_SAVING * e['cont']:
         return
     if st.get('warned_ctx') and ctx < st['warned_ctx'] * REWARN_GROWTH:

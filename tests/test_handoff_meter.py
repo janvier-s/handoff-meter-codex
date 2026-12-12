@@ -56,6 +56,14 @@ def test_mute_and_status():
     assert 'context 200k' in run('hm: status', p, d)[0]
 
 
+def test_astra_long_context_doubles():
+    pr = hm.price_of('gpt-6-astra')
+    short, long_ = hm.estimate(270000, 4, 10, pr), hm.estimate(280000, 4, 10, pr)
+    assert long_['long'] and not short['long'] and long_['cont'] > 2 * short['cont'] * 0.99
+    assert hm.price_of('gpt-5.6-terra') is None
+    assert long_['dollars'] and '$' in hm.line(280000, 1050000, 4, 10, long_)
+
+
 def test_estimate_break_even():
     e = hm.estimate(200000, 4, 10)
     assert e['saving'] > 0 and e['break_even'] == 1
