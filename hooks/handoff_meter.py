@@ -31,6 +31,7 @@ HANDOFF_MARK = 'Continue work from a prior Codex session'
 # GPT-6.3 Astra (Codex pricing page, Dec 2026): input $8, cached $0.40, output $40. The page gives no cache-write price or
 # long-context tier for it; both are ASSUMED here to follow GPT-6 Astra (write 1.25x input, 2x past 272K). Most specific first.
 PRICES = [('6.3-astra', 0.4, 10.0, 272_000, 2.0), ('astra-6.3', 0.4, 10.0, 272_000, 2.0),
+          ('6.2-astra', 0.4, 10.0, 272_000, 2.0), ('astra-6.2', 0.4, 10.0, 272_000, 2.0),  # same rates as 6.3 per the pricing page
           ('astra', 1.0, 12.5, 272_000, 2.0)]
 FRESH_RATIO = float(os.environ.get('HANDOFF_METER_FRESH_RATIO', '10'))  # fallback: uncached token = this many cached reads
 
