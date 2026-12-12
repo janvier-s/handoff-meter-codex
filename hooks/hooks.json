@@ -1,0 +1,17 @@
+{
+  "description": "handoff-meter: hold a prompt once when handing off to a fresh agent is cheaper",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$PLUGIN_ROOT/hooks/handoff_meter.py\"",
+            "timeout": 150,
+            "statusMessage": "handoff-meter"
+          }
+        ]
+      }
+    ]
+  }
+}

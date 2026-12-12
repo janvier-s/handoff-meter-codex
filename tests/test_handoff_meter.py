@@ -1,0 +1,73 @@
+import json, os, subprocess, sys, tempfile
+from pathlib import Path
+
+HOOK = Path(__file__).resolve().parent.parent / 'hooks' / 'handoff_meter.py'
+sys.path.insert(0, str(HOOK.parent))
+import handoff_meter as hm  # noqa: E402
+
+
+def rollout(ctx, turns=3, steps=4):
+    ev = [{'type': 'session_meta', 'payload': {}}]
+    for t in range(turns):
+        ev.append({'type': 'event_msg', 'payload': {'type': 'task_started'}})
+        ev.append({'type': 'response_item', 'payload': {'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': f'question {t}'}]}})
+        for _ in range(steps):
+            ev.append({'type': 'response_item', 'payload': {'type': 'custom_tool_call'}})
+            ev.append({'type': 'event_msg', 'payload': {'type': 'token_count', 'info': {'last_token_usage': {'input_tokens': ctx}, 'model_context_window': 258400}}})
+        ev.append({'type': 'response_item', 'payload': {'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': f'answer {t}'}]}})
+    return ev
+
+
+def write(ev):
+    f = tempfile.NamedTemporaryFile('w', suffix='.jsonl', delete=False)
+    f.write('\n'.join(json.dumps(e) for e in ev))
+    f.close()
+    return f.name
+
+
+def run(prompt, path, data, sid='s1'):
+    env = dict(os.environ, PLUGIN_DATA=data)
+    r = subprocess.run([sys.executable, '-I', str(HOOK)], input=json.dumps({'session_id': sid, 'prompt': prompt, 'transcript_path': path, 'cwd': '/tmp', 'model': 'x'}), capture_output=True, text=True, env=env)
+    return r.stdout.strip(), r.returncode
+
+
+def test_measure():
+    ctx, window, steps = hm.measure(rollout(150000))
+    assert (ctx, window, steps) == (150000, 258400, 4)
+
+
+def test_small_context_passes():
+    out, rc = run('hi', write(rollout(20000)), tempfile.mkdtemp())
+    assert out == '' and rc == 0
+
+
+def test_long_context_blocks_once_then_passes():
+    d, p = tempfile.mkdtemp(), write(rollout(200000))
+    out, _ = run('next', p, d)
+    assert json.loads(out)['decision'] == 'block' and 'handing off' in json.loads(out)['reason']
+    out2, _ = run('next', p, d)
+    assert out2 == ''
+
+
+def test_mute_and_status():
+    d, p = tempfile.mkdtemp(), write(rollout(200000))
+    assert 'muted' in run('hm: mute', p, d)[0]
+    assert run('next', p, d)[0] == ''
+    assert 'context 200k' in run('hm: status', p, d)[0]
+
+
+def test_estimate_break_even():
+    e = hm.estimate(200000, 4, 10)
+    assert e['saving'] > 0 and e['break_even'] == 1
+    assert hm.estimate(30000, 4, 10)['saving'] < 0
+
+
+def test_excerpt_folds_tools_and_skips_env():
+    ev = rollout(1000, turns=1) + [{'type': 'response_item', 'payload': {'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': '<environment_context>x'}]}}]
+    out = hm.excerpt(ev)
+    assert 'User: question 0' in out and '[4 tool calls]' in out and 'environment_context' not in out
+
+
+def test_handoff_prompt():
+    p = hm.handoff_prompt('/t.jsonl', 'recent', 'do x')
+    assert p.startswith(hm.HANDOFF_MARK) and '/t.jsonl' in p and 'do x' in p
