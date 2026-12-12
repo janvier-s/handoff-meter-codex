@@ -61,6 +61,7 @@ def test_astra_long_context_doubles():
     short, long_ = hm.estimate(270000, 4, 10, pr), hm.estimate(280000, 4, 10, pr)
     assert long_['long'] and not short['long'] and long_['cont'] > 2 * short['cont'] * 0.99
     assert hm.price_of('gpt-5.6-terra') is None
+    assert hm.price_of('gpt-6.3-astra')[0] == 0.4 and hm.price_of('gpt-6-astra')[0] == 1.0
     assert long_['dollars'] and '$' in hm.line(280000, 1050000, 4, 10, long_)
 
 

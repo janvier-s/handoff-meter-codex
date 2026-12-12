@@ -28,7 +28,10 @@ HANDOFF_MARK = 'Continue work from a prior Codex session'
 # Source: OpenAI's GPT-6 Astra model page, December 2026. Input $10, cached $1, cache write 1.25x input; past 272K input
 # tokens the whole request is billed at 2x input and cache rates (and 1.5x output, which this meter ignores: it is about
 # the same either way). Other models have no price here, so the meter falls back to cached-token equivalents.
-PRICES = [('astra', 1.0, 12.5, 272_000, 2.0)]
+# GPT-6.3 Astra (Codex pricing page, Dec 2026): input $8, cached $0.40, output $40. The page gives no cache-write price or
+# long-context tier for it; both are ASSUMED here to follow GPT-6 Astra (write 1.25x input, 2x past 272K). Most specific first.
+PRICES = [('6.3-astra', 0.4, 10.0, 272_000, 2.0), ('astra-6.3', 0.4, 10.0, 272_000, 2.0),
+          ('astra', 1.0, 12.5, 272_000, 2.0)]
 FRESH_RATIO = float(os.environ.get('HANDOFF_METER_FRESH_RATIO', '10'))  # fallback: uncached token = this many cached reads
 
 
