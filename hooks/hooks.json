@@ -12,6 +12,17 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$PLUGIN_ROOT/hooks/handoff_meter.py\"",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }
