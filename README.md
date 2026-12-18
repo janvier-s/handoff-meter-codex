@@ -11,6 +11,11 @@ few turns.
 - Costs are in dollars for GPT-6 Astra (input $10, cached $1, cache write $12.50 per 1M; past 272K input tokens the whole request is billed at 2x input and cache rates, 1.5x output, which is ignored; source: OpenAI's model page, Dec 2026). Other models have no price, so figures are cached-token equivalents (`HANDOFF_METER_FRESH_RATIO`, default 10). Add a model to `PRICES` in `hooks/handoff_meter.py`.
 - Not ported: "hand off, close this agent", and the repo-state section of the handoff prompt.
 
+## When it never holds a prompt
+- **Orca orchestration workers and coordinators**: a session that shows a dispatched worker's prompt, agent mail ("You have 1 orchestration message", "──── From: ORCA_SESSION_ID:") or an `orca orchestration` command. A held prompt stalls an unattended worker, and a handoff agent is not the Orca worker (its `worker_done` is refused; a handed-off coordinator competes for the run). `hm: handoff` refuses there; `hm: handoff --force` overrides. Mute the meter for orchestration runs anyway: the detection is a safety net.
+- **Wrap-up prompts** (checkpoint, restart request, `progress.md`, `worker_done`, `/exit`, "wrap up", "hand off"): about one turn is left, so a handoff cannot pay for itself.
+- A handoff from inside Orca tells the new agent it is not the prior session and must not run `orca orchestration run-use`, worker-start, worker-stop or worker_done.
+
 ## Install
 Copy or symlink this folder as a Codex plugin, or add the hook to `~/.codex/hooks.json`, then review and trust it with `/hooks`.
 
