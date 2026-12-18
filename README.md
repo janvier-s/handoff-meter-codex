@@ -13,7 +13,7 @@ few turns.
 
 ## When it never holds a prompt
 - **Orca orchestration workers and coordinators**: a session that shows a dispatched worker's prompt, agent mail ("You have 1 orchestration message", "──── From: ORCA_SESSION_ID:") or an `orca orchestration` command. A held prompt stalls an unattended worker, and a handoff agent is not the Orca worker (its `worker_done` is refused; a handed-off coordinator competes for the run). `hm: handoff` refuses there; `hm: handoff --force` overrides. Mute the meter for orchestration runs anyway: the detection is a safety net.
-- **Wrap-up prompts** (checkpoint, restart request, `progress.md`, `worker_done`, `/exit`, "wrap up", "hand off"): about one turn is left, so a handoff cannot pay for itself.
+- **Wrap-up prompts and near-done sessions**: explicit wrap-up prompts (checkpoint, restart request, `progress.md`, `worker_done`, `/exit`, "wrap up", "hand off") are skipped immediately. If the latest turn finished every step in `update_plan`, it also skips immediately. Otherwise, before blocking, it runs an ephemeral `codex exec` side check (`gpt-6-luna`, low reasoning, configurable via `HANDOFF_METER_CHECK_MODEL`, `HANDOFF_METER_CHECK_TIMEOUT`, or `HANDOFF_METER_CHECK=0` to disable) on the goal, plan, recent chat and pending message: if wrapping up or too few turns remain to pay off, it silently skips; otherwise the block message shows the estimated turns left and recommendation.
 - A handoff from inside Orca tells the new agent it is not the prior session and must not run `orca orchestration run-use`, worker-start, worker-stop or worker_done.
 
 ## Install
@@ -21,3 +21,9 @@ Copy or symlink this folder as a Codex plugin, or add the hook to `~/.codex/hook
 
 ## Test
 `python3 -m pytest -q tests`
+
+## Context warnings
+
+On macOS and Linux, PostToolUse sends the model a short advisory at 85% of the reported context window. It uses the last recorded input count, which can lag by a tool call. It rearms below 75% or on observing a compaction before the next sample. Missing measurements are skipped. The warning respects the plugin mute setting and never blocks or launches a handoff.
+
+For warnings alone, register only the PostToolUse entry with an absolute script path in ~/.codex/hooks.json and review it in /hooks. Remove that standalone entry before enabling the full plugin.

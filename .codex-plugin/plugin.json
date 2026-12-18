@@ -1,6 +1,6 @@
 {
   "name": "handoff-meter",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tells you when carrying on in a long Codex conversation costs more than handing off to a fresh agent in Orca.",
   "hooks": "./hooks/hooks.json"
 }
